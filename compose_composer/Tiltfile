@@ -48,6 +48,7 @@ load('./lib/utils.tilt', 'util')
 load('./lib/profiles.tilt', 'profiles')
 load('./lib/dependency_graph.tilt', 'dependency_graph')
 load('./lib/wiring.tilt', 'wiring')
+load('./lib/startup.tilt', 'startup')
 
 # ============================================================================
 # CLI Argument Parsing
@@ -1476,6 +1477,9 @@ def _cc_generate_master_compose(
         # Apply wire_when rules
         content = wiring.apply_rules(content, dep['name'], wire_when_rules, loaded_dep_names, util)
 
+        # Turn x-cc-startup steps and x-cc-exec into one entrypoint per service
+        content = startup.apply(content)
+
         # Validate for duplicate volume mounts
         # NOTE: Validation disabled - Docker Compose allows duplicate mounts (last wins)
         # if 'services' in content:
@@ -1775,6 +1779,7 @@ def cc_test_exports():
         # Inline wrappers inject dependencies for clean test signatures
         'collect_wire_when_rules': lambda loaded_deps, cc=None: wiring.collect_rules(loaded_deps, cc=cc),
         'apply_wire_when_rules': lambda compose_yaml, dep_name, wire_when_rules, loaded_dep_names: wiring.apply_rules(compose_yaml, dep_name, wire_when_rules, loaded_dep_names, util),
+        'apply_startup_steps': startup.apply,
         'is_url': util.is_url,
         'resolve_plugin_spec': _resolve_plugin_spec,
         'struct_to_dict': lambda dep_struct: dependency_graph.struct_to_dict(dep_struct, util),

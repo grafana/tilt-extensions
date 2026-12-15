@@ -15,6 +15,7 @@ deep_merge = _internals['deep_merge']
 deep_copy = _internals['deep_copy']
 collect_wire_when_rules = _internals['collect_wire_when_rules']
 apply_wire_when_rules = _internals['apply_wire_when_rules']
+apply_startup_steps = _internals['apply_startup_steps']
 is_url = _internals['is_url']
 resolve_plugin_spec = _internals['resolve_plugin_spec']
 struct_to_dict = _internals['struct_to_dict']
@@ -2693,6 +2694,77 @@ def test_cc_init_repo_root_defaults_to_orchestrator_dir():
 # Run All Tests
 # ============================================================================
 
+
+# ============================================================================
+# Startup steps (x-cc-startup / x-cc-exec)
+# ============================================================================
+
+def test_startup_steps_from_several_composables_all_run():
+    """Steps from several overrides concatenate and become one entrypoint."""
+    base = {'services': {'grafana': {'image': 'grafana', 'x-cc-exec': ['/run.sh']}}}
+    merged = deep_merge(base, {'services': {'grafana': {'x-cc-startup': ['wait-a']}}})
+    merged = deep_merge(merged, {'services': {'grafana': {'x-cc-startup': ['wait-b']}}})
+    svc = apply_startup_steps(merged)['services']['grafana']
+    assert_equals(svc['entrypoint'], ['/bin/sh', '-c', 'wait-a\nwait-b\nexec "$$@"', 'cc-startup', '/run.sh'], "entrypoint")
+    assert_true('x-cc-startup' not in svc and 'x-cc-exec' not in svc, "x-cc keys are removed")
+    assert_equals(svc['image'], 'grafana', "other keys kept")
+    print("  [PASS] test_startup_steps_from_several_composables_all_run")
+
+def test_startup_exec_last_writer_wins():
+    """x-cc-exec is replaced, not concatenated, when overridden."""
+    merged = deep_merge({'services': {'g': {'x-cc-exec': ['/run.sh']}}},
+                        {'services': {'g': {'x-cc-exec': ['/entrypoint.sh'], 'x-cc-startup': ['s']}}})
+    assert_equals(apply_startup_steps(merged)['services']['g']['entrypoint'][-1], '/entrypoint.sh', "last exec wins")
+    print("  [PASS] test_startup_exec_last_writer_wins")
+
+def test_startup_uses_entrypoint_without_exec():
+    """Without x-cc-exec, the service's own entrypoint becomes the main process."""
+    svc = apply_startup_steps({'services': {'s': {'entrypoint': ['/app', '--flag'], 'x-cc-startup': ['wait']}}})['services']['s']
+    assert_equals(svc['entrypoint'], ['/bin/sh', '-c', 'wait\nexec "$$@"', 'cc-startup', '/app', '--flag'], "entrypoint")
+    svc = apply_startup_steps({'services': {'s': {'entrypoint': 'echo hi', 'x-cc-startup': ['wait']}}})['services']['s']
+    assert_equals(svc['entrypoint'][-3:], ['/bin/sh', '-c', 'echo hi'], "string entrypoint runs through a shell")
+    print("  [PASS] test_startup_uses_entrypoint_without_exec")
+
+def test_startup_exec_only_sets_entrypoint():
+    """x-cc-exec without steps becomes the entrypoint as is."""
+    svc = apply_startup_steps({'services': {'s': {'x-cc-exec': ['/run.sh']}}})['services']['s']
+    assert_equals(svc, {'entrypoint': ['/run.sh']}, "plain entrypoint")
+    print("  [PASS] test_startup_exec_only_sets_entrypoint")
+
+def test_startup_untouched_without_keys():
+    """Services without x-cc keys, and content without services, are returned unchanged."""
+    content = {'services': {'s': {'image': 'x', 'entrypoint': ['/a']}}, 'volumes': {'v': {}}}
+    assert_equals(apply_startup_steps(content), content, "unchanged")
+    assert_equals(apply_startup_steps({'volumes': {}}), {'volumes': {}}, "no services")
+    print("  [PASS] test_startup_untouched_without_keys")
+
+def test_startup_keeps_command_out_of_entrypoint():
+    """The service command is left for Docker to append, after the main process."""
+    svc = apply_startup_steps({'services': {'s': {'x-cc-exec': ['/run.sh'], 'x-cc-startup': ['w'], 'command': ['--x']}}})['services']['s']
+    assert_equals(svc['command'], ['--x'], "command unchanged")
+    assert_equals(svc['entrypoint'][-1], '/run.sh', "exec target last in entrypoint")
+    print("  [PASS] test_startup_keeps_command_out_of_entrypoint")
+
+def test_wire_when_rules_add_startup_steps():
+    """cc_wire_when rules can add steps and set the main process."""
+    compose_yaml = {'services': {'grafana': {'image': 'grafana', 'x-cc-startup': ['own']}}}
+    rules = {'auth': [{'source_dep': 'auth', 'target_dep': 'grafana', 'rules': {'services': {'grafana': {
+        'x-cc-startup': ['wait-token', 'own'], 'x-cc-exec': ['/run.sh']}}}}]}
+    result = apply_wire_when_rules(compose_yaml, 'grafana', rules, ['grafana', 'auth'])
+    svc = result['services']['grafana']
+    assert_equals(svc['x-cc-startup'], ['own', 'wait-token'], "steps appended without duplicates")
+    assert_equals(svc['x-cc-exec'], ['/run.sh'], "exec set")
+    print("  [PASS] test_wire_when_rules_add_startup_steps")
+
+def test_startup_step_shell_runs():
+    """The generated entrypoint runs every step, then execs the main process with the command."""
+    svc = apply_startup_steps({'services': {'s': {'x-cc-exec': ['echo', 'main'], 'x-cc-startup': ['echo one', 'echo two']}}})['services']['s']
+    # Compose turns $$ into $ before running; do the same here.
+    args = [a.replace('$$', '$') for a in svc['entrypoint']] + ['cmd-arg']
+    out = str(local(args, quiet=True)).strip()
+    assert_equals(out, 'one\ntwo\nmain cmd-arg', "shell output")
+    print("  [PASS] test_startup_step_shell_runs")
+
 def run_tests():
     print("\n=== deep_merge Tests ===")
     test_deep_merge_simple_dicts()
@@ -2908,6 +2980,16 @@ def run_tests():
     test_detect_tiltfile_path_collection_repo()
     test_cli_plugin_path_resolution_with_cc_tiltfile()
 
+
+    print("\n=== Startup Steps Tests ===")
+    test_startup_steps_from_several_composables_all_run()
+    test_startup_exec_last_writer_wins()
+    test_startup_uses_entrypoint_without_exec()
+    test_startup_exec_only_sets_entrypoint()
+    test_startup_untouched_without_keys()
+    test_startup_keeps_command_out_of_entrypoint()
+    test_wire_when_rules_add_startup_steps()
+    test_startup_step_shell_runs()
     print("\n" + "=" * 50)
     print("All unit tests passed!")
     print("=" * 50)

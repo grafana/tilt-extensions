@@ -600,6 +600,39 @@ All overrides are deep-merged:
 - Lists are concatenated (avoiding duplicates)
 - Scalars are replaced (last wins)
 
+### Startup Steps
+
+Sometimes several composables need to run something in the same container before its main process starts. For example, one waits for a plugin build and another waits for a token file. If each one sets `entrypoint`, the last one wins, and the other steps are silently dropped.
+
+Use two Compose extension keys on the service instead:
+
+- `x-cc-startup`: a list of shell snippets. Lists from all composables concatenate, so every step runs, in merge order.
+- `x-cc-exec`: the main process, as a list, for example `['/run.sh']`. The last value wins. If it is not set, the service's own `entrypoint` is used.
+
+```python
+grafana.compose_overrides({
+    'services': {
+        'grafana': {
+            'x-cc-startup': [
+                'until [ -f /var/lib/grafana/plugins/my-app/plugin.json ]; do sleep 2; done',
+            ],
+        },
+    },
+})
+```
+
+`cc_wire_when()` rules can add `x-cc-startup` and `x-cc-exec` too.
+
+compose_composer turns these keys into one entrypoint, and removes them from the staged compose file:
+
+```yaml
+entrypoint: ['/bin/sh', '-c', "<step 1>\n<step 2>\nexec \"$$@\"", 'cc-startup', '/run.sh']
+```
+
+The service's `command` is passed to the main process unchanged. Steps use Compose interpolation, so write `$$` for a literal `$`. Keep steps safe to run again, because containers restart.
+
+A service with `x-cc-startup` needs `x-cc-exec` or an `entrypoint`, because the image's own entrypoint is not known when the Tiltfile loads. Set `x-cc-exec` once, in the composable that owns the service.
+
 ## Profiles
 
 Profiles allow you to conditionally include dependencies, similar to Docker Compose profiles.
