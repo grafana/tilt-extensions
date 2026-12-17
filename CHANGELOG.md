@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.0](https://github.com/grafana/tilt-extensions/compare/v1.7.5...v1.8.0) (2026-12-17)
+
+
+### Features
+
+* **compose_composer:** add x-cc-startup and x-cc-exec for composable startup steps ([812c0c9](https://github.com/grafana/tilt-extensions/commit/812c0c9820ae3cca96fcd6b562aec190b5a0c3b1))
+* **compose_composer:** add x-cc-startup and x-cc-exec for composable startup steps ([a551229](https://github.com/grafana/tilt-extensions/commit/a551229cf8ed2febce227d5f9009be5c656e5873))
+
+
+### Bug Fixes
+
+* **compose_composer:** concatenate GF_PLUGINS_FORWARD_HOST_ENV_VARS on deep merge ([#59](https://github.com/grafana/tilt-extensions/issues/59)) ([bed481b](https://github.com/grafana/tilt-extensions/commit/bed481bf42a4bd7e8f657a5d78cb82206d703c93))
+
 ## [1.7.5](https://github.com/grafana/tilt-extensions/compare/v1.7.4...v1.7.5) (2026-04-16)
 
 
