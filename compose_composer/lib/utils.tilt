@@ -29,6 +29,7 @@ _REPLACE_STRING_KEYS = [
     'image',
     'command',
     'entrypoint',
+    'x-cc-exec',
     'container_name',
     'restart',
     'platform',

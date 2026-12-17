@@ -2714,7 +2714,7 @@ def test_startup_exec_last_writer_wins():
     """x-cc-exec is replaced, not concatenated, when overridden."""
     merged = deep_merge({'services': {'g': {'x-cc-exec': ['/run.sh']}}},
                         {'services': {'g': {'x-cc-exec': ['/entrypoint.sh'], 'x-cc-startup': ['s']}}})
-    assert_equals(apply_startup_steps(merged)['services']['g']['entrypoint'][-1], '/entrypoint.sh', "last exec wins")
+    assert_equals(apply_startup_steps(merged)['services']['g']['entrypoint'][4:], ['/entrypoint.sh'], "last exec wins")
     print("  [PASS] test_startup_exec_last_writer_wins")
 
 def test_startup_uses_entrypoint_without_exec():
@@ -2722,14 +2722,37 @@ def test_startup_uses_entrypoint_without_exec():
     svc = apply_startup_steps({'services': {'s': {'entrypoint': ['/app', '--flag'], 'x-cc-startup': ['wait']}}})['services']['s']
     assert_equals(svc['entrypoint'], ['/bin/sh', '-c', 'wait\nexec "$$@"', 'cc-startup', '/app', '--flag'], "entrypoint")
     svc = apply_startup_steps({'services': {'s': {'entrypoint': 'echo hi', 'x-cc-startup': ['wait']}}})['services']['s']
-    assert_equals(svc['entrypoint'][-3:], ['/bin/sh', '-c', 'echo hi'], "string entrypoint runs through a shell")
+    assert_equals(svc['entrypoint'][4:], ['/bin/sh', '-c', 'echo hi "$$@"', 'cc-exec'], "string entrypoint forwards command args")
     print("  [PASS] test_startup_uses_entrypoint_without_exec")
+
+def test_startup_steps_preserve_existing_entrypoint():
+    """An explicit entrypoint wins over x-cc-exec and runs after x-cc-startup steps."""
+    svc = apply_startup_steps({'services': {'grafana': {
+        'x-cc-exec': ['/run.sh'],
+        'entrypoint': ['/bin/sh', '-c', 'wait-auth && exec /run.sh'],
+        'x-cc-startup': ['wait-plugin'],
+    }}})['services']['grafana']
+    assert_equals(
+        svc['entrypoint'],
+        ['/bin/sh', '-c', 'wait-plugin\nexec "$$@"', 'cc-startup', '/bin/sh', '-c', 'wait-auth && exec /run.sh'],
+        "explicit entrypoint runs after startup steps",
+    )
+    print("  [PASS] test_startup_steps_preserve_existing_entrypoint")
 
 def test_startup_exec_only_sets_entrypoint():
     """x-cc-exec without steps becomes the entrypoint as is."""
     svc = apply_startup_steps({'services': {'s': {'x-cc-exec': ['/run.sh']}}})['services']['s']
     assert_equals(svc, {'entrypoint': ['/run.sh']}, "plain entrypoint")
     print("  [PASS] test_startup_exec_only_sets_entrypoint")
+
+def test_startup_exec_only_preserves_existing_entrypoint():
+    """x-cc-exec without steps does not overwrite an explicit entrypoint from another composable."""
+    svc = apply_startup_steps({'services': {'s': {
+        'x-cc-exec': ['/run.sh'],
+        'entrypoint': ['/bin/sh', '-c', 'wait && exec /run.sh'],
+    }}})['services']['s']
+    assert_equals(svc, {'entrypoint': ['/bin/sh', '-c', 'wait && exec /run.sh']}, "existing entrypoint preserved")
+    print("  [PASS] test_startup_exec_only_preserves_existing_entrypoint")
 
 def test_startup_untouched_without_keys():
     """Services without x-cc keys, and content without services, are returned unchanged."""
@@ -2763,6 +2786,10 @@ def test_startup_step_shell_runs():
     args = [a.replace('$$', '$') for a in svc['entrypoint']] + ['cmd-arg']
     out = str(local(args, quiet=True)).strip()
     assert_equals(out, 'one\ntwo\nmain cmd-arg', "shell output")
+    svc_str = apply_startup_steps({'services': {'s': {'entrypoint': 'echo main', 'x-cc-startup': ['echo one']}}})['services']['s']
+    args_str = [a.replace('$$', '$') for a in svc_str['entrypoint']] + ['cmd-arg']
+    out_str = str(local(args_str, quiet=True)).strip()
+    assert_equals(out_str, 'one\nmain cmd-arg', "string entrypoint shell output")
     print("  [PASS] test_startup_step_shell_runs")
 
 def run_tests():
@@ -2985,7 +3012,9 @@ def run_tests():
     test_startup_steps_from_several_composables_all_run()
     test_startup_exec_last_writer_wins()
     test_startup_uses_entrypoint_without_exec()
+    test_startup_steps_preserve_existing_entrypoint()
     test_startup_exec_only_sets_entrypoint()
+    test_startup_exec_only_preserves_existing_entrypoint()
     test_startup_untouched_without_keys()
     test_startup_keeps_command_out_of_entrypoint()
     test_wire_when_rules_add_startup_steps()

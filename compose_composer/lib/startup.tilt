@@ -12,7 +12,8 @@
 #   x-cc-startup: list of shell snippets. Lists from all composables concatenate
 #                 (deep_merge), so every step runs, in merge order.
 #   x-cc-exec:    the main process, as a list (for example ['/run.sh']). Last
-#                 writer wins. If unset, the service's own `entrypoint` is used.
+#                 writer wins. An explicit `entrypoint` wins over `x-cc-exec`
+#                 and runs after the steps (for unmigrated composables).
 #
 # apply() turns them into one entrypoint and removes the x-cc-* keys:
 #
@@ -27,13 +28,13 @@ EXEC_KEY = 'x-cc-exec'
 
 def _exec_target(name, svc):
     """Return the main process for a service as a list, or fail."""
-    target = svc.get(EXEC_KEY, svc.get('entrypoint'))
+    target = svc.get('entrypoint', svc.get(EXEC_KEY))
     if target == None:
         fail("service '%s' has %s but no %s or entrypoint. Set %s to the image's main process, for example ['/run.sh']." %
              (name, STARTUP_KEY, EXEC_KEY, EXEC_KEY))
     if type(target) == 'string':
-        # Docker runs a string entrypoint through a shell.
-        return ['/bin/sh', '-c', target]
+        # Forward any service command arguments to the string entrypoint.
+        return ['/bin/sh', '-c', target + ' "$$@"', 'cc-exec']
     if type(target) != 'list' or not target:
         fail("service '%s': %s must be a non-empty list, got: %s" % (name, EXEC_KEY, target))
     return target
@@ -43,9 +44,12 @@ def _service(name, svc):
     steps = svc.get(STARTUP_KEY)
     if steps == None:
         if EXEC_KEY in svc:
-            # Only a main process: use it as the entrypoint.
+            # Only a main process: use it as the entrypoint unless an explicit
+            # entrypoint was already set (for example by a composable not yet
+            # migrated to x-cc-startup).
             result = dict(svc)
-            result['entrypoint'] = _exec_target(name, result)
+            if 'entrypoint' not in result:
+                result['entrypoint'] = _exec_target(name, result)
             result.pop(EXEC_KEY)
             return result
         return svc
