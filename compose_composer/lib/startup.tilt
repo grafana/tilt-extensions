@@ -1,0 +1,89 @@
+# ============================================================================
+# Startup steps
+# ============================================================================
+#
+# Several composables may need to run something in a service's container before
+# its main process starts: wait for a plugin build, wait for a token file, patch a
+# file. Setting `entrypoint` for that does not compose: the last composable wins,
+# and the others' steps are silently dropped.
+#
+# Composables declare steps instead, with two Compose extension keys on a service:
+#
+#   x-cc-startup: list of shell snippets. Lists from all composables concatenate
+#                 (deep_merge), so every step runs, in merge order.
+#   x-cc-exec:    the main process, as a list (for example ['/run.sh']). Last
+#                 writer wins. If unset, the service's own `entrypoint` is used.
+#
+# apply() turns them into one entrypoint and removes the x-cc-* keys:
+#
+#   entrypoint: ['/bin/sh', '-c', '<step>\n<step>\nexec "$$@"', 'cc-startup', <exec...>]
+#
+# The service's `command`, if any, is appended by Docker as further arguments, so
+# it reaches the main process unchanged. Steps follow Compose interpolation: write
+# $$ for a literal $.
+
+STARTUP_KEY = 'x-cc-startup'
+EXEC_KEY = 'x-cc-exec'
+
+def _exec_target(name, svc):
+    """Return the main process for a service as a list, or fail."""
+    target = svc.get(EXEC_KEY, svc.get('entrypoint'))
+    if target == None:
+        fail("service '%s' has %s but no %s or entrypoint. Set %s to the image's main process, for example ['/run.sh']." %
+             (name, STARTUP_KEY, EXEC_KEY, EXEC_KEY))
+    if type(target) == 'string':
+        # Docker runs a string entrypoint through a shell.
+        return ['/bin/sh', '-c', target]
+    if type(target) != 'list' or not target:
+        fail("service '%s': %s must be a non-empty list, got: %s" % (name, EXEC_KEY, target))
+    return target
+
+def _service(name, svc):
+    """Return svc with its startup steps applied (a new dict), or svc unchanged."""
+    steps = svc.get(STARTUP_KEY)
+    if steps == None:
+        if EXEC_KEY in svc:
+            # Only a main process: use it as the entrypoint.
+            result = dict(svc)
+            result['entrypoint'] = _exec_target(name, result)
+            result.pop(EXEC_KEY)
+            return result
+        return svc
+    if type(steps) != 'list':
+        fail("service '%s': %s must be a list of shell snippets, got: %s" % (name, STARTUP_KEY, type(steps)))
+    for step in steps:
+        if type(step) != 'string' or not step.strip():
+            fail("service '%s': each %s entry must be a non-empty string, got: %s" % (name, STARTUP_KEY, step))
+
+    result = dict(svc)
+    target = _exec_target(name, result)
+    script = '\n'.join(steps + ['exec "$$@"'])
+    result['entrypoint'] = ['/bin/sh', '-c', script, 'cc-startup'] + target
+    result.pop(STARTUP_KEY)
+    if EXEC_KEY in result:
+        result.pop(EXEC_KEY)
+    return result
+
+def _apply(content):
+    """Apply startup steps to every service in a compose dict. Returns a new dict."""
+    services = content.get('services')
+    if type(services) != 'dict':
+        return content
+    new_services = {}
+    changed = False
+    for name, svc in services.items():
+        new_svc = _service(name, svc) if type(svc) == 'dict' else svc
+        if new_svc != svc:
+            changed = True
+        new_services[name] = new_svc
+    if not changed:
+        return content
+    result = dict(content)
+    result['services'] = new_services
+    return result
+
+startup = struct(
+    apply = _apply,
+    STARTUP_KEY = STARTUP_KEY,
+    EXEC_KEY = EXEC_KEY,
+)

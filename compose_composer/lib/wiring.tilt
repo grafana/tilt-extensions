@@ -284,6 +284,18 @@ def _apply_rules(compose_yaml, dep_name, wire_when_rules, loaded_dep_names, util
                     svc['labels'] = existing
                     modified = True
 
+                # Apply startup steps (lists concatenate) and the main process (replaces)
+                if 'x-cc-startup' in service_mods:
+                    existing = svc.get('x-cc-startup', [])
+                    for step in service_mods['x-cc-startup']:
+                        if step not in existing:
+                            existing.append(step)
+                    svc['x-cc-startup'] = existing
+                    modified = True
+                if 'x-cc-exec' in service_mods:
+                    svc['x-cc-exec'] = service_mods['x-cc-exec']
+                    modified = True
+
                 if modified:
                     print("    [wire_when] " + source + " wired " + target_service + " for " + trigger_dep)
 
