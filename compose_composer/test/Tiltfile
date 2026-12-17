@@ -2731,6 +2731,15 @@ def test_startup_exec_only_sets_entrypoint():
     assert_equals(svc, {'entrypoint': ['/run.sh']}, "plain entrypoint")
     print("  [PASS] test_startup_exec_only_sets_entrypoint")
 
+def test_startup_exec_only_preserves_existing_entrypoint():
+    """x-cc-exec without steps does not overwrite an explicit entrypoint from another composable."""
+    svc = apply_startup_steps({'services': {'s': {
+        'x-cc-exec': ['/run.sh'],
+        'entrypoint': ['/bin/sh', '-c', 'wait && exec /run.sh'],
+    }}})['services']['s']
+    assert_equals(svc, {'entrypoint': ['/bin/sh', '-c', 'wait && exec /run.sh']}, "existing entrypoint preserved")
+    print("  [PASS] test_startup_exec_only_preserves_existing_entrypoint")
+
 def test_startup_untouched_without_keys():
     """Services without x-cc keys, and content without services, are returned unchanged."""
     content = {'services': {'s': {'image': 'x', 'entrypoint': ['/a']}}, 'volumes': {'v': {}}}
@@ -2986,6 +2995,7 @@ def run_tests():
     test_startup_exec_last_writer_wins()
     test_startup_uses_entrypoint_without_exec()
     test_startup_exec_only_sets_entrypoint()
+    test_startup_exec_only_preserves_existing_entrypoint()
     test_startup_untouched_without_keys()
     test_startup_keeps_command_out_of_entrypoint()
     test_wire_when_rules_add_startup_steps()

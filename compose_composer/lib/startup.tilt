@@ -43,9 +43,12 @@ def _service(name, svc):
     steps = svc.get(STARTUP_KEY)
     if steps == None:
         if EXEC_KEY in svc:
-            # Only a main process: use it as the entrypoint.
+            # Only a main process: use it as the entrypoint unless an explicit
+            # entrypoint was already set (for example by a composable not yet
+            # migrated to x-cc-startup).
             result = dict(svc)
-            result['entrypoint'] = _exec_target(name, result)
+            if 'entrypoint' not in result:
+                result['entrypoint'] = _exec_target(name, result)
             result.pop(EXEC_KEY)
             return result
         return svc
