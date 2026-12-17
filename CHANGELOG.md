@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.1](https://github.com/grafana/tilt-extensions/compare/v1.8.0...v1.8.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **compose_composer:** address review feedback on x-cc-exec precedence, merging, and string targets ([32349a7](https://github.com/grafana/tilt-extensions/commit/32349a7049fd28c4c4931fcc75569e678b51641b))
+* **compose_composer:** preserve explicit entrypoint when x-cc-exec has no startup steps ([e4c29f6](https://github.com/grafana/tilt-extensions/commit/e4c29f6962646ecb9a92cf5bf2f7114dde7bc07c))
+* **compose_composer:** preserve explicit entrypoint when x-cc-exec has no startup steps ([67846ed](https://github.com/grafana/tilt-extensions/commit/67846eddc3d50a80f43189fe3af76cc81bfd2cc7))
+
 ## [1.8.0](https://github.com/grafana/tilt-extensions/compare/v1.7.5...v1.8.0) (2026-12-17)
 
 
