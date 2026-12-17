@@ -607,7 +607,7 @@ Sometimes several composables need to run something in the same container before
 Use two Compose extension keys on the service instead:
 
 - `x-cc-startup`: a list of shell snippets. Lists from all composables concatenate, so every step runs, in merge order.
-- `x-cc-exec`: the main process, as a list, for example `['/run.sh']`. The last value wins. If it is not set, the service's own `entrypoint` is used.
+- `x-cc-exec`: the main process, as a list, for example `['/run.sh']`. The last value wins. An explicit `entrypoint` wins over `x-cc-exec` and runs after the steps (for composables not yet migrated to `x-cc-startup`).
 
 ```python
 grafana.compose_overrides({
